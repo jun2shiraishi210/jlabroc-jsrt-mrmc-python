@@ -9,6 +9,7 @@ This guide is for first-time users of JLABROC/JSRT-MRMC Python version 1.0.2. It
 - **JLABROC** performs single-reader binormal ROC fitting from actually negative and actually positive rating data.
 - **JSRT-MRMC** compares two systems in a multi-reader multi-case study. Reader-system AUCs are estimated with JLABROC, followed by the validated JSRT-MRMC jackknife/ANOVA procedure.
 - Version 1.0.2 accepts both the numeric matrix format and the original JSRT-MRMC reader-block format.
+- These are **legacy-method reproductions**, not implementations of LABROC4/LABROC5 maximum-likelihood fitting or a modern MRMC confidence-interval procedure. Read Section 6 before interpreting results.
 
 ## 2. Requirements and installation
 
@@ -69,13 +70,79 @@ jlabroc_jsrt_mrmc mrmc examples/mrmc/TestSample3.txt --readers 5 --negative 50 -
 
 The canonical two-system separator is `* *`; version 1.0.2 also accepts a single `*` separator for robustness with historical sample files.
 
-## 6. Using your own data
+## 6. Statistical methods and interpretation: important limitations
+
+### JLABROC is not LABROC4/LABROC5 maximum-likelihood fitting
+
+The JLABROC algorithm uses the conventional binormal ROC model, but its
+parameter-estimation method differs from Metz and colleagues' LABROC4 and
+LABROC5. The JLABROC calculation:
+
+1. Concatenates negative ratings followed by positive ratings and applies the
+   legacy descending comparison-and-swap sort.
+2. Adds one observation at a time to the cumulative false-positive or
+   true-positive count, producing sequential empirical operating points.
+3. Excludes points with FPF or TPF equal to 0 or 1.
+4. Transforms each retained point using `x = Phi^-1(FPF)` and
+   `y = Phi^-1(TPF)`.
+5. Estimates `a` and `b` in `y = a + b*x` by **unweighted ordinary least
+   squares (OLS)**, not maximum likelihood.
+6. Calculates `AUC = Phi(a / sqrt(1 + b^2))`.
+
+The empirical ROC points share underlying cases; their errors can be
+correlated and heteroscedastic. Consequently, the JLABROC OLS parameter
+estimates are **not interchangeable** with LABROC4/LABROC5 likelihood estimates.
+Numerical agreement with the legacy JLABROC implementation establishes
+software reproduction, not superiority or statistical equivalence of the
+estimators.
+
+### Tied ratings and input-order sensitivity
+
+The default code preserves the original comparison-and-swap sorting sequence
+for legacy numerical compatibility. This is **not a stable sort**. Tied
+negative and positive ratings are processed one observation at a time rather
+than as a single common threshold. Thus, even with the same set of ratings,
+changing the order of cases with equal ratings **can alter the fitted ROC
+points, binormal parameters, and AUC**. This is especially relevant to
+discrete confidence scales. The software does not claim tie-invariant
+estimation; users should preserve and document their input order.
+
+### Interpretation of the JSRT-MRMC 95% CI
+
+For reader `r`, let `d_r = AUC_(system 1, r) - AUC_(system 2, r)`. The
+legacy 95% confidence interval printed by the software is
+
+`mean(d) +/- t_(0.975, R-1) * sd(d) / sqrt(R)`,
+
+where `sd(d)` is the sample standard deviation of the `R` reader-specific
+differences. This **reader-based interval** is calculated separately from
+the JSRT-MRMC jackknife ANOVA and does not explicitly account for variation
+from sampling a different set of cases. It is **not the random-reader,
+random-case MRMC ANOVA confidence interval**, and is **not algebraically
+paired** with the reported MRMC F statistic and p-value. The interval may
+exclude zero even when the MRMC F-test is not significant, or vice versa.
+
+For the example in Section 4, `95% CI: (0.0371, 0.0807)` is this **legacy
+reader-based CI**, not an MRMC-adjusted CI. The ANOVA result
+`F = 13.2157`, `df = (1, 9)`, `p = 0.005440` is reported separately.
+The CI is retained for numerical compatibility and should not be used as a
+substitute for the MRMC ANOVA inference.
+
+### Study-design scope
+
+JSRT-MRMC expects **exactly two systems** (modalities, reconstruction methods,
+or reading conditions), the same readers and cases under both systems, and
+complete ratings with no missing reader-case-system observations. The legacy
+ANOVA procedure is preserved for reproducibility; this software should not be
+assumed to implement newer MRMC variance-estimation methods.
+
+## 7. Using your own data
 
 For JLABROC, place actually negative ratings before the first `*` separator and actually positive ratings between the first and second separators.
 
 For JSRT-MRMC matrix input, use exactly `2R` columns for `R` readers, with negative cases first and positive cases second. Keep the same reader order for both systems.
 
-## 7. Troubleshooting
+## 8. Troubleshooting
 
 | Problem | What to check |
 |---|---|
@@ -86,7 +153,7 @@ For JSRT-MRMC matrix input, use exactly `2R` columns for `R` readers, with negat
 | Legacy MRMC parse error | Confirm each `ReaderN` block has two numeric columns and the expected row counts. |
 | JLABROC non-analyzable | Check for insufficient non-boundary ROC points or non-finite values. |
 
-## 8. Optional full software checks
+## 9. Optional full software checks
 
 ```bash
 python -m pip install pytest
@@ -97,7 +164,7 @@ python validation/simulation/run_simulation_validation.py --log validation/simul
 
 The validation tolerances are numerical-equivalence criteria, not statistical significance thresholds.
 
-## 9. Documentation and provenance
+## 10. Documentation and provenance
 
 - [`QUICK_START.md`](../QUICK_START.md)
 - [`QUICK_START_JA.md`](../QUICK_START_JA.md)
