@@ -79,23 +79,49 @@ See [`docs/INPUT_FORMATS.md`](docs/INPUT_FORMATS.md) for the input layouts.
 
 ### JLABROC
 
-The JLABROC implementation constructs sequential empirical ROC operating
-points from continuous ratings, removes boundary points for which FPF or TPF is
-0 or 1, transforms the remaining points to normal-deviate coordinates, fits
-`y = a + b*x` by least squares, and calculates
-`AUC = Phi(a / sqrt(1 + b^2))`.
+The JLABROC implementation pools the actually negative ratings first and the
+actually positive ratings second, sorts the pooled ratings in descending order
+using the legacy comparison-and-swap procedure, and constructs empirical ROC
+operating points **one case at a time**. It excludes points for which either
+FPF or TPF is 0 or 1, transforms the remaining points to normal-deviate
+coordinates `x = Phi^-1(FPF)` and `y = Phi^-1(TPF)`, and fits
+`y = a + b*x` using **unweighted ordinary least squares (OLS)**. It then
+calculates `AUC = Phi(a / sqrt(1 + b^2))`.
 
-Tied ratings are processed using the same deterministic comparison-and-swap
-sequence as the validated legacy implementation. This behavior is retained
-because tied negative and positive ratings can otherwise change the sequence of
-intermediate ROC operating points and produce small numerical differences.
+**JLABROC is not an implementation of the LABROC4/LABROC5 maximum-likelihood
+(or quasi-maximum-likelihood) estimator.** These methods share the conventional
+binormal ROC model but use different parameter-estimation procedures. In
+particular, sequential empirical ROC points share observations and their errors
+need not be independent or homoscedastic; the unweighted OLS fit should not be
+interpreted as statistically equivalent to a likelihood fit.
+
+**Tied ratings:** For numerical compatibility, the default implementation
+preserves the legacy comparison-and-swap ordering, which is not a stable sort,
+and processes tied positive/negative ratings individually rather than pooling
+all cases at a common rating threshold. Changing the input order of cases with
+equal ratings can therefore change intermediate ROC points and the fitted
+`a`, `b`, and AUC. Results from coarsely discretized rating scales require
+particular caution. This compatibility behavior is not a tie-invariant ROC
+estimator.
 
 ### JSRT-MRMC
 
 For each reader and system, AUC is estimated with JLABROC. Leave-one-case-out
-AUCs are then used to form jackknife pseudo-values, followed by the validated
-JSRT-MRMC ANOVA procedure for comparing two mean AUCs. Confidence intervals
-are reported in conventional `(lower, upper)` order.
+AUCs are then used to form jackknife pseudo-values, followed by the legacy
+JSRT-MRMC ANOVA procedure for comparing two mean AUCs. The supported design
+is a fully crossed, complete-data comparison of **exactly two systems**.
+
+**Important: the reported 95% CI is reader-based, not an MRMC ANOVA CI.**
+The legacy interval for the mean reader-specific AUC difference is calculated as
+`mean(d) +/- t_(0.975, R-1) * sd(d) / sqrt(R)`, where `d` is the set of
+per-reader AUC differences and `R` is the number of readers. This calculation
+does **not explicitly include the case-variability component** used in the
+jackknife ANOVA F-test. Consequently, the reported CI is **not the confidence
+interval corresponding to the random-reader, random-case MRMC F-test**; CI
+exclusion of zero and the MRMC F-test p-value need not give the same decision.
+The legacy CI is preserved to reproduce the original output and must not be
+presented as an MRMC-adjusted interval. Values are displayed in
+`(lower, upper)` order.
 
 ## Validation
 
